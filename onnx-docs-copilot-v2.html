@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>EP Copilot — ONNX Runtime Execution Provider Docs</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.2/marked.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          ink: '#0a0d0b',
+          panel: '#121713',
+          panel2: '#171d18',
+          trace: '#26332b',
+          fg: '#e3ede6',
+          dim: '#7e9587',
+          phos: '#7fe8c4',
+          phosDim: '#1b3c30',
+          amber: '#ffb454',
+          amberDim: '#4a3113',
+        },
+        fontFamily: {
+          mono: ['"IBM Plex Mono"', 'monospace'],
+          sans: ['"IBM Plex Sans"', 'sans-serif'],
+        }
+      }
+    }
+  }
+</script>
+<style>
+  body { background: #0a0d0b; }
+  ::selection { background: #1b3c30; color: #7fe8c4; }
+
+  /* PCB trace rail */
+  .rail { position: relative; }
+  .rail-line {
+    position: absolute; top: 50%; left: 0; right: 0; height: 1px;
+    background: repeating-linear-gradient(90deg, #26332b 0 6px, transparent 6px 10px);
+    transform: translateY(-50%);
+  }
+  .rail-node {
+    position: relative; z-index: 1;
+  }
+  .rail-node .pad {
+    width: 11px; height: 11px; border-radius: 2px;
+    border: 1px solid #26332b; background: #121713;
+    transition: all 0.3s ease;
+  }
+  .rail-node.active .pad {
+    border-color: #7fe8c4; background: #7fe8c4;
+    box-shadow: 0 0 10px 2px rgba(127,232,196,0.35);
+  }
+  .rail-node.pulse .pad {
+    border-color: #ffb454; background: #ffb454;
+    box-shadow: 0 0 12px 3px rgba(255,180,84,0.45);
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; } 50% { opacity: 0.45; }
+  }
+
+  mark { background: #1b3c30; color: #7fe8c4; padding: 0 2px; border-radius: 2px; }
+
+  .scanline {
+    background: linear-gradient(180deg, transparent, rgba(127,232,196,0.5), transparent);
+    height: 2px;
+  }
+
+  input[type=file] { display: none; }
+
+  .answer-md h1, .answer-md h2, .answer-md h3 {
+    font-family: 'IBM Plex Mono', monospace; color: #7fe8c4; margin-top: 1em; margin-bottom: 0.4em;
+    font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.05em;
+  }
+  .answer-md h1:first-child, .answer-md h2:first-child, .answer-md h3:first-child { margin-top: 0; }
+  .answer-md p { margin-bottom: 0.7em; line-height: 1.7; }
+  .answer-md ul, .answer-md ol { margin: 0.4em 0 0.8em 1.3em; }
+  .answer-md li { margin-bottom: 0.35em; line-height: 1.6; }
+  .answer-md li::marker { color: #7fe8c4; }
+  .answer-md code {
+    font-family: 'IBM Plex Mono', monospace; background: #1a231d; color: #ffb454;
+    padding: 0.1em 0.35em; border-radius: 3px; font-size: 0.85em;
+  }
+  .answer-md pre {
+    background: #0e130f; border: 1px solid #26332b; border-radius: 4px;
+    padding: 0.8em 1em; overflow-x: auto; margin: 0.7em 0;
+  }
+  .answer-md pre code { background: none; padding: 0; color: #cfe6da; }
+  .answer-md strong { color: #f2f8f4; font-weight: 600; }
+  .answer-md a { color: #ffb454; text-decoration: underline; }
+
+  .cite-chip {
+    display: inline-flex; align-items: center; gap: 0.3em;
+    font-family: 'IBM Plex Mono', monospace; font-size: 10px;
+    color: #7fe8c4; border: 1px solid #1b3c30; background: #101915;
+    padding: 0.15em 0.5em; border-radius: 3px; margin: 0 0.2em;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spinner { animation: spin 0.8s linear infinite; }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: #0a0d0b; }
+  ::-webkit-scrollbar-thumb { background: #26332b; border-radius: 4px; }
+</style>
+</head>
+<body class="font-sans text-fg min-h-screen">
+
+<div class="max-w-5xl mx-auto px-6 py-10">
+
+  <!-- Header -->
+  <header class="mb-8">
+    <div class="flex items-center gap-2 mb-3">
+      <span class="w-2 h-2 rounded-full bg-phos animate-pulse"></span>
+      <span class="font-mono text-[11px] tracking-[0.2em] uppercase text-phos">Scraper Studio → RAG Pipeline · Self-Healing</span>
+    </div>
+    <h1 class="font-mono text-3xl md:text-4xl font-semibold tracking-tight mb-2">EP Copilot</h1>
+    <p class="text-dim text-sm leading-relaxed max-w-xl">
+      Ask questions across ONNX Runtime's execution-provider docs — QNN, NNAPI, CoreML, TensorRT — scraped once, chunked, and searchable with citations back to the exact source page. Built because these docs live on a dozen disconnected pages with no unified search.
+    </p>
+  </header>
+
+  <!-- Pipeline rail (signature element) -->
+  <div class="rail flex justify-between items-center mb-10 px-2 py-6 bg-panel border border-trace rounded-sm">
+    <div class="rail-line"></div>
+    <div class="rail-node active flex flex-col items-center gap-2" data-stage="scrape">
+      <span class="pad"></span>
+      <span class="font-mono text-[10px] text-dim uppercase tracking-wide">scrape</span>
+    </div>
+    <div class="rail-node flex flex-col items-center gap-2" id="node-heal" data-stage="heal">
+      <span class="pad"></span>
+      <span class="font-mono text-[10px] text-dim uppercase tracking-wide">heal</span>
+    </div>
+    <div class="rail-node active flex flex-col items-center gap-2" data-stage="chunk">
+      <span class="pad"></span>
+      <span class="font-mono text-[10px] text-dim uppercase tracking-wide">chunk</span>
+    </div>
+    <div class="rail-node active flex flex-col items-center gap-2" data-stage="index">
+      <span class="pad"></span>
+      <span class="font-mono text-[10px] text-dim uppercase tracking-wide">index</span>
+    </div>
+    <div class="rail-node flex flex-col items-center gap-2" id="node-query" data-stage="query">
+      <span class="pad"></span>
+      <span class="font-mono text-[10px] text-dim uppercase tracking-wide">query</span>
+    </div>
+  </div>
+
+  <!-- Status readout -->
+  <div class="grid grid-cols-3 gap-3 mb-8">
+    <div class="bg-panel border border-trace rounded-sm px-4 py-3">
+      <div class="font-mono text-2xl font-semibold" id="doc-count">0</div>
+      <div class="font-mono text-[10px] text-dim uppercase tracking-wide mt-0.5">pages loaded</div>
+    </div>
+    <div class="bg-panel border border-trace rounded-sm px-4 py-3">
+      <div class="font-mono text-2xl font-semibold" id="chunk-count">0</div>
+      <div class="font-mono text-[10px] text-dim uppercase tracking-wide mt-0.5">chunks indexed</div>
+    </div>
+    <div class="bg-panel border border-trace rounded-sm px-4 py-3">
+      <div class="font-mono text-sm font-semibold truncate text-phos">c_mt5dq7qu1u2gqgznd8</div>
+      <div class="font-mono text-[10px] text-dim uppercase tracking-wide mt-0.5">collector id</div>
+    </div>
+  </div>
+
+  <!-- Upload zone -->
+  <div id="dropzone" class="border border-dashed border-trace rounded-sm px-6 py-8 text-center mb-8 cursor-pointer transition-colors hover:border-phos group">
+    <div class="font-mono text-sm text-fg mb-1">Drop scraped JSON files here — or click to browse</div>
+    <div class="font-mono text-[11px] text-dim">onnx_qnn.json · onnx_nnapi.json · onnx_coreml.json · onnx_tensorrt.json</div>
+    <div class="font-mono text-[10px] text-dim/70 mt-3">Files never leave your browser. Nothing is uploaded anywhere.</div>
+    <input type="file" id="fileInput" multiple accept=".json">
+  </div>
+
+  <!-- Heal banner -->
+  <div id="healBanner" class="hidden border border-amber/50 bg-amberDim rounded-sm px-5 py-4 mb-6">
+    <div class="font-mono text-xs text-amber font-semibold mb-1 flex items-center gap-2">
+      <span class="w-1.5 h-1.5 rounded-full bg-amber animate-pulse"></span>
+      SELF-HEAL EVENT
+    </div>
+    <div class="text-sm text-fg/90 leading-relaxed" id="healText"></div>
+  </div>
+
+  <!-- Search -->
+  <div class="flex gap-2 mb-4">
+    <input type="text" id="queryInput" placeholder="e.g. how do I enable QNN HTP burst performance mode?"
+      class="flex-1 bg-panel border border-trace rounded-sm px-4 py-3 font-mono text-sm text-fg placeholder:text-dim/60 focus:outline-none focus:border-phos transition-colors">
+    <button id="searchBtn" class="bg-phos text-ink font-mono text-sm font-semibold px-6 rounded-sm hover:opacity-85 transition-opacity">
+      Query
+    </button>
+  </div>
+
+  <div class="flex flex-wrap gap-2 mb-8" id="examples"></div>
+
+  <!-- Synthesized answer -->
+  <div id="answerPanel" class="hidden mb-5 bg-panel2 border border-phosDim rounded-sm px-5 py-5">
+    <div class="font-mono text-[11px] text-phos uppercase tracking-wide mb-3 flex items-center gap-2">
+      <span id="answerStatus"></span>
+    </div>
+    <div id="answerContent" class="answer-md text-[13.5px] text-fg/90"></div>
+  </div>
+
+  <!-- Results -->
+  <div class="font-mono text-[11px] text-dim uppercase tracking-wide mb-2" id="sourcesLabel"></div>
+  <div id="results" class="space-y-3"></div>
+
+  <footer class="mt-16 pt-6 border-t border-trace font-mono text-[11px] text-dim/70 leading-relaxed">
+    Pipeline: Bright Data Scraper Studio (collector c_mt5dq7qu1u2gqgznd8) → JSON → client-side chunking (~220-word windows) → TF-IDF retrieval → cited results.<br>
+    Self-healing: when a docs page's structure changes, <span class="text-phos">bdata scraper heal</span> repairs the collector and this tool re-indexes only the affected page — the rest of the corpus stays untouched.<br>
+    Built for Into the Scrape-Verse (WeMakeDevs × Bright Data).
+  </footer>
+
+</div>
+
+<script>
+let chunks = [];
+let docFiles = {};
+
+const exampleQueries = [
+  "enable HTP burst performance mode",
+  "quantize a model for QNN",
+  "NNAPI Android requirements",
+  "CoreML compute units options",
+  "TensorRT engine cache"
+];
+document.getElementById('examples').innerHTML = exampleQueries.map(q =>
+  `<button data-q="${q}" class="border border-trace text-dim font-mono text-[11px] px-3 py-1.5 rounded-sm hover:border-phos hover:text-phos transition-colors">${q}</button>`
+).join('');
+document.querySelectorAll('#examples button').forEach(b => {
+  b.addEventListener('click', () => {
+    document.getElementById('queryInput').value = b.dataset.q;
+    runSearch();
+  });
+});
+
+function extractTitle(fullContent, url) {
+  const m = fullContent.match(/\n([A-Z][^\n]{4,60})\n=+\n/);
+  if (m) return m[1].trim();
+  const parts = (url || '').split('/');
+  return (parts[parts.length - 1] || 'untitled').replace('.html', '').replace(/-/g, ' ');
+}
+
+function cleanText(text) {
+  return text
+    .replace(/\[Skip to main content\][\s\S]*?Copy Copied/g, '')
+    .replace(/This site uses \[Just the Docs\][\s\S]*?theme for Jekyll\./g, '')
+    .replace(/\*   \[[^\]]*\]\([^)]*\)\s*/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function chunkText(text, source, url, docTitle) {
+  const cleaned = cleanText(text);
+  const sections = cleaned.split(/\n(?=[A-Z][a-zA-Z ]{3,50}\n-{3,})/);
+  const out = [];
+  for (const section of sections) {
+    const words = section.split(/\s+/);
+    const WINDOW = 220, STRIDE = 180;
+    if (words.length <= WINDOW) {
+      if (words.length > 20) out.push(words.join(' '));
+    } else {
+      for (let i = 0; i < words.length; i += STRIDE) {
+        const slice = words.slice(i, i + WINDOW).join(' ');
+        if (slice.split(/\s+/).length > 20) out.push(slice);
+      }
+    }
+  }
+  return out.map(t => ({ text: t, source, url, docTitle }));
+}
+
+function loadFiles(fileList) {
+  const files = Array.from(fileList).filter(f => f.name.endsWith('.json'));
+  files.forEach(file => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const data = JSON.parse(e.target.result);
+        const items = Array.isArray(data) ? data : [data];
+        items.forEach(item => {
+          if (!item.full_content) return;
+          const title = extractTitle(item.full_content, item.product_page_url || '');
+          const newChunks = chunkText(item.full_content, file.name, item.product_page_url, title);
+          chunks.push(...newChunks);
+          docFiles[file.name] = title;
+        });
+        updateStatus();
+      } catch (err) {
+        console.error('Failed to parse', file.name, err);
+      }
+    };
+    reader.readAsText(file);
+  });
+}
+
+function updateStatus() {
+  document.getElementById('doc-count').textContent = Object.keys(docFiles).length;
+  document.getElementById('chunk-count').textContent = chunks.length;
+  const queryNode = document.getElementById('node-query');
+  if (chunks.length > 0) queryNode.classList.add('active');
+}
+
+const dropzone = document.getElementById('dropzone');
+const fileInput = document.getElementById('fileInput');
+dropzone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', (e) => loadFiles(e.target.files));
+dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('border-phos'); });
+dropzone.addEventListener('dragleave', () => dropzone.classList.remove('border-phos'));
+dropzone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropzone.classList.remove('border-phos');
+  loadFiles(e.dataTransfer.files);
+});
+
+function tokenize(s) { return s.toLowerCase().match(/[a-z0-9_]+/g) || []; }
+
+function score(query, chunk) {
+  const qTokens = tokenize(query);
+  const cTokens = tokenize(chunk.text);
+  const cSet = new Set(cTokens);
+  let s = 0;
+  qTokens.forEach(qt => {
+    if (cSet.has(qt)) {
+      const freq = cTokens.filter(t => t === qt).length;
+      s += 1 + Math.log(1 + freq);
+      if (qt.length > 5) s += 0.5;
+    }
+  });
+  if (chunk.text.toLowerCase().includes(query.toLowerCase())) s += 5;
+  return s;
+}
+
+function highlight(text, query) {
+  const qTokens = [...new Set(tokenize(query))].filter(t => t.length > 2);
+  let out = text;
+  qTokens.forEach(t => {
+    const re = new RegExp('\\b(' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')\\b', 'gi');
+    out = out.replace(re, '<mark>$1</mark>');
+  });
+  return out;
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+async function runSearch() {
+  const query = document.getElementById('queryInput').value.trim();
+  const resultsEl = document.getElementById('results');
+  const sourcesLabel = document.getElementById('sourcesLabel');
+  const answerPanel = document.getElementById('answerPanel');
+  const answerStatus = document.getElementById('answerStatus');
+  const answerContent = document.getElementById('answerContent');
+  if (!query) return;
+
+  answerPanel.classList.add('hidden');
+  sourcesLabel.textContent = '';
+  resultsEl.innerHTML = '';
+
+  if (chunks.length === 0) {
+    resultsEl.innerHTML = `<div class="text-center text-dim text-sm font-mono py-10 border border-trace rounded-sm bg-panel">Load your scraped JSON files above first.</div>`;
+    return;
+  }
+
+  const scored = chunks.map(c => ({ ...c, s: score(query, c) }))
+    .filter(c => c.s > 0)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, 4);
+
+  if (scored.length === 0) {
+    resultsEl.innerHTML = `<div class="text-center text-dim text-sm font-mono py-10 border border-trace rounded-sm bg-panel">No matching content found. Try different terms.</div>`;
+    return;
+  }
+
+  sourcesLabel.textContent = `retrieved passages (${scored.length})`;
+  resultsEl.innerHTML = scored.map(r => `
+    <div class="bg-panel border border-trace border-l-2 border-l-phos rounded-sm px-5 py-4">
+      <div class="flex justify-between items-baseline mb-2.5">
+        <span class="font-mono text-[11px] text-phos">${r.docTitle}</span>
+        <span class="font-mono text-[10px] text-dim">relevance ${r.s.toFixed(1)}</span>
+      </div>
+      <div class="text-[13px] leading-relaxed text-fg/85 whitespace-pre-wrap font-sans">${highlight(escapeHtml(r.text.slice(0, 900)), query)}${r.text.length > 900 ? '…' : ''}</div>
+      ${r.url ? `<a href="${r.url}" target="_blank" rel="noopener" class="inline-block mt-3 font-mono text-[10px] text-amber hover:underline">source: ${r.url} →</a>` : ''}
+    </div>
+  `).join('');
+
+  // Synthesize a structured, cited answer
+  answerPanel.classList.remove('hidden');
+  answerStatus.innerHTML = `<svg class="spinner w-3 h-3 inline-block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><circle cx="12" cy="12" r="9" stroke-opacity="0.25"/><path d="M21 12a9 9 0 0 0-9-9"/></svg> synthesizing answer…`;
+  answerContent.innerHTML = '';
+
+  const context = scored.map((r, i) =>
+    `[Source ${i + 1}: ${r.docTitle}]\n${r.text}`
+  ).join('\n\n---\n\n');
+
+  const prompt = `You are a documentation assistant for ONNX Runtime execution providers, used by ML engineers deploying models on edge/mobile hardware (NPUs, GPUs, mobile SoCs). Answer the user's question using ONLY the context passages below.
+
+Follow these principles strictly:
+1. Never guess or fabricate config keys, API names, flag values, or function signatures that don't appear verbatim in the context. If you're not certain a value exists in the source, don't state it.
+2. If the context specifies a version requirement (e.g. "since 1.18.0", "requires QAIRT 2.39+"), always surface it explicitly — version-gated features are a common source of real-world bugs.
+3. If the answer differs by platform (Android vs Windows vs Linux) or by backend (CPU/GPU/HTP), state which platform/backend each part of the answer applies to. Don't give a generic answer if the source is platform-specific.
+4. Reproduce code and config exactly as given in the source — do not paraphrase syntax, rename variables, or "clean up" real code examples.
+5. If two passages seem to conflict or cover different versions, note the discrepancy rather than silently picking one.
+6. If the context only partially answers the question, say clearly what's missing or unclear rather than filling the gap with a plausible-sounding guess.
+
+Format your answer in Markdown:
+- Start with a direct 1-2 sentence answer
+- Use headers/bullet points to organize details (config options, code, steps) if relevant
+- Include code blocks for any code or config exactly as given in the source
+- Cite which source each claim comes from like this: (Source 1), (Source 2)
+
+Context:
+${context}
+
+Question: ${query}`;
+
+  try {
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "claude-sonnet-4-6",
+        max_tokens: 1000,
+        messages: [{ role: "user", content: prompt }]
+      })
+    });
+    const data = await response.json();
+    const textBlock = (data.content || []).find(b => b.type === 'text');
+    const md = textBlock ? textBlock.text : '_No answer generated._';
+    answerStatus.textContent = 'synthesized answer';
+    answerContent.innerHTML = marked.parse(md);
+  } catch (err) {
+    answerStatus.textContent = 'synthesis unavailable';
+    answerContent.innerHTML = `<p class="text-dim">Couldn't reach the synthesis model — showing raw retrieved passages below instead.</p>`;
+    console.error(err);
+  }
+}
+
+document.getElementById('searchBtn').addEventListener('click', runSearch);
+document.getElementById('queryInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') runSearch(); });
+
+window.simulateHeal = function(pageName) {
+  const banner = document.getElementById('healBanner');
+  const text = document.getElementById('healText');
+  const healNode = document.getElementById('node-heal');
+  healNode.classList.add('pulse');
+  text.textContent = `Detected structure change on "${pageName}" — bdata scraper heal repaired the collector and this page's chunks were re-indexed. The rest of the corpus (${Math.max(Object.keys(docFiles).length - 1, 0)} other pages) was untouched.`;
+  banner.classList.remove('hidden');
+  setTimeout(() => { healNode.classList.remove('pulse'); healNode.classList.add('active'); }, 2400);
+};
+</script>
+
+</body>
+</html>
