@@ -1,5 +1,11 @@
 # EP Copilot — Self-Healing RAG for ONNX Runtime Execution Provider Docs
 
+## Review the project
+
+**Review the source excerpts before the answer.** Serve the project locally as described below, then open the HTML interface. Inspect the supporting ONNX Runtime documentation beside any generated answer. Answer synthesis and source refresh have separate credentials.
+
+[Copilot UI](ep-copilot.html) · [Run instructions](#running-it)
+
 Built for **Into the Scrape-Verse** (WeMakeDevs × Bright Data hackathon).
 
 ## The problem
