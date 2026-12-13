@@ -5,7 +5,7 @@
 <title>EP Copilot — ONNX Runtime Execution Provider Docs</title>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <script src="https://cdn.tailwindcss.com"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.2/marked.min.js"></script>
+
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <script>
@@ -341,11 +341,21 @@ function highlight(text, query) {
   return out;
 }
 
+function sourceUrl(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' || url.protocol === 'http:') return escapeHtml(url.href);
+  } catch {}
+  return '';
+}
+
 function escapeHtml(s) {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 async function runSearch() {
+  const request = (runSearch.sequence || 0) + 1;
+  runSearch.sequence = request;
   const query = document.getElementById('queryInput').value.trim();
   const resultsEl = document.getElementById('results');
   const sourcesLabel = document.getElementById('sourcesLabel');
@@ -377,11 +387,11 @@ async function runSearch() {
   resultsEl.innerHTML = scored.map(r => `
     <div class="bg-panel border border-trace border-l-2 border-l-phos rounded-sm px-5 py-4">
       <div class="flex justify-between items-baseline mb-2.5">
-        <span class="font-mono text-[11px] text-phos">${r.docTitle}</span>
+        <span class="font-mono text-[11px] text-phos">${escapeHtml(r.docTitle)}</span>
         <span class="font-mono text-[10px] text-dim">relevance ${r.s.toFixed(1)}</span>
       </div>
       <div class="text-[13px] leading-relaxed text-fg/85 whitespace-pre-wrap font-sans">${highlight(escapeHtml(r.text.slice(0, 900)), query)}${r.text.length > 900 ? '…' : ''}</div>
-      ${r.url ? `<a href="${r.url}" target="_blank" rel="noopener" class="inline-block mt-3 font-mono text-[10px] text-amber hover:underline">source: ${r.url} →</a>` : ''}
+      ${sourceUrl(r.url) ? `<a href="${sourceUrl(r.url)}" target="_blank" rel="noopener" class="inline-block mt-3 font-mono text-[10px] text-amber hover:underline">source: ${sourceUrl(r.url)} →</a>` : ''}
     </div>
   `).join('');
 
@@ -416,7 +426,13 @@ ${context}
 Question: ${query}`;
 
   try {
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
+    // Optional same-origin proxy supplies credentials server-side.
+    if (!document.querySelector('meta[name="ep-synthesis"][content="enabled"]')) {
+      answerStatus.textContent = 'Local retrieval';
+      answerContent.textContent = 'Showing matching passages. Answer synthesis is disabled.';
+      return;
+    }
+    const response = await fetch("/api/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -425,12 +441,17 @@ Question: ${query}`;
         messages: [{ role: "user", content: prompt }]
       })
     });
+    if (!response.ok) throw new Error('Synthesis request failed');
     const data = await response.json();
+    if (request !== runSearch.sequence) return;
     const textBlock = (data.content || []).find(b => b.type === 'text');
-    const md = textBlock ? textBlock.text : '_No answer generated._';
+    if (!textBlock?.text) throw new Error('No text returned');
+    const md = textBlock.text;
     answerStatus.textContent = 'synthesized answer';
-    answerContent.innerHTML = marked.parse(md);
+    answerContent.style.whiteSpace = 'pre-wrap';
+    answerContent.textContent = md;
   } catch (err) {
+    if (request !== runSearch.sequence) return;
     answerStatus.textContent = 'synthesis unavailable';
     answerContent.innerHTML = `<p class="text-dim">Couldn't reach the synthesis model — showing raw retrieved passages below instead.</p>`;
     console.error(err);
